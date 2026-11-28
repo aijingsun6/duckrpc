@@ -1,17 +1,19 @@
 from dataclasses import dataclass
 
+PACKET_TYPE_RPC_CALL = 'RPC_CALL'
+PACKET_TYPE_RPC_CALL_REPLY = 'RPC_CALL_REPLY'
+PACKET_TYPE_RPC_CAST = 'RPC_CAST'
 
 @dataclass
 class DuckPacket(object):
-    name: str
     iid: str
-    body: any
+    p_type: str
+    body: bytes
 
-    def __init__(self, name=None, iid=None, body=None):
-        self.name = name
+    def __init__(self, iid: str = None, p_type: str=None, body:bytes=None):
         self.iid = iid
+        self.p_type = p_type
         self.body = body
 
-    def __str__(self):
-        return f"{self.name}, {self.iid}, {self.body}"
+
        

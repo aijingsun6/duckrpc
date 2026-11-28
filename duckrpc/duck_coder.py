@@ -1,26 +1,21 @@
 from abc import ABC, abstractmethod
+from typing import Any
 import json
 
-from .duck_packet import DuckPacket
-
-
-class DuckCoder(ABC):
+class Coder(ABC):
 
     @abstractmethod
-    def encode_packet(self, packet: DuckPacket) -> bytes:
+    def encode(self, body: Any) -> bytes:
         raise NotImplementedError()
 
     @abstractmethod
-    def decode_packet(self, data: bytes) -> DuckPacket:
+    def decode(self, data: bytes) -> Any:
         raise NotImplementedError()
 
 
-class DefaultDuckCoder(DuckCoder):
+class JsonCoder(Coder):
+    def encode(self, body: Any) -> bytes:
+        return json.dumps(body).encode('utf-8')
 
-    def decode_packet(self, data: bytes) -> DuckPacket:
-        packet = DuckPacket()
-        packet.__dict__ = json.loads(data.decode(encoding="utf-8"))
-        return packet
-
-    def encode_packet(self, packet: DuckPacket) -> bytes:
-        return json.dumps(packet.__dict__).encode(encoding="utf-8")
+    def decode(self, data: bytes) -> Any:
+        return json.loads(data.decode('utf-8'))
