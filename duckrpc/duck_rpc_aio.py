@@ -120,9 +120,12 @@ class SelectorMain(object):
     def run(self):
         while self.loop:
             events = SEL.select()
+            acc: list[Future] = []
             for key, mask in events:
                 data: SelectorKeyData = key.data
-                data.callback(data.raw_sock, mask, data.ref)
+                fu = data.callback(data.raw_sock, mask, data.ref)
+                acc.append(fu)
+            
 
     def start(self):
         self.thread = Thread(daemon=True,  name = 'duck_rpc_aio_loop', target=self.run)
