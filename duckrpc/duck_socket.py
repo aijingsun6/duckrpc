@@ -1,10 +1,11 @@
 import socket
+import ssl
 import struct
 import logging
 import uuid
 import json
 from enum import Enum
-from typing import Optional
+from typing import Optional, Union
 from threading import RLock
 
 RPC_TYPE_CALL = 'RPC_CALL'
@@ -72,7 +73,7 @@ class RecvResult(object):
     data: Optional[bytes]
 
 class DuckSocket(object):
-    sock: socket.socket
+    sock: Union[socket.socket, ssl.SSLSocket]
     write_lock: RLock
     read_lock: RLock
 
@@ -81,7 +82,7 @@ class DuckSocket(object):
 
     logger: logging.Logger
 
-    def __init__(self, sock: socket.socket, logger=None):
+    def __init__(self, sock: Union[socket.socket, ssl.SSLSocket], logger=None):
         if logger is None:
             self.logger = logging.getLogger(__name__)
         else:

@@ -34,6 +34,7 @@ class RpcServer(ABC):
     def start(self, block=True):
         raise NotImplementedError()
 
+    @abstractmethod
     def stop(self, wait=True):
         raise NotImplementedError()
 
