@@ -7,21 +7,46 @@ from enum import Enum
 from typing import Optional
 from threading import RLock
 
-HEADER_TYPE_RPC_CALL = 'RPC_CALL'
-HEADER_TYPE_RPC_CALL_REPLY = 'RPC_CALL_REPLY'
-HEADER_TYPE_RPC_CAST = 'RPC_CAST'
+RPC_TYPE_CALL = 'RPC_CALL'
+RPC_TYPE_CALL_REPLY = 'RPC_CALL_REPLY'
+RPC_TYPE_CAST = 'RPC_CAST'
+PACK_SIZE = 4
+
+def pack_header(value:int) -> bytes:
+    if PACK_SIZE == 4:
+        return struct.pack('!I', value)
+    elif PACK_SIZE == 8:
+        return struct.pack('!Q', value)
+    else:
+        raise RuntimeError(f'PACK_SIZE error {PACK_SIZE}')
+
+def unpack_header(data: bytes, offset=0) -> int:
+    if PACK_SIZE == 4:
+        return struct.unpack('!I', data[offset:offset + 4])[0]
+    elif PACK_SIZE == 8:
+        return struct.unpack('!Q', data[offset:offset + 8])[0]
+    else:
+        raise RuntimeError(f'PACK_SIZE error {PACK_SIZE}')
+
+
+def parse_data(data: bytes, offset=0) -> bytes:
+    size = unpack_header(data, offset=offset)
+    return data[offset + PACK_SIZE:offset + PACK_SIZE + size]
+
+def check_rpc_type(value: str) -> bool:
+    return value in [RPC_TYPE_CALL,RPC_TYPE_CALL_REPLY, RPC_TYPE_CAST]
 
 class DuckSocketCtx(object):
-    h_type: str
+    rpc_type: str
     iid: str
     size: int
 
     def __str__(self) -> str:
-        return f'iid = {self.iid}, h_type = {self.h_type}, len = {self.size}'
+        return f'iid = {self.iid}, rpc_type = {self.rpc_type}, size = {self.size}'
 
     def to_bytes(self) -> bytes:
         return json.dumps({
-            'h_type': self.h_type,
+            'rpc_type': self.rpc_type,
             'iid': self.iid,
             'size': self.size
         }).encode('utf-8')
@@ -32,7 +57,7 @@ class DuckSocketCtx(object):
         if limit is None:
             limit = len(data)
         data:dict = json.loads(data[offset:offset+limit].decode('utf-8'))
-        self.h_type = data.get('h_type')
+        self.rpc_type = data.get('rpc_type')
         self.iid = data.get('iid')
         self.size = data.get('size')
 
@@ -53,21 +78,19 @@ class DuckSocket(object):
 
     acc_bytes: bytes = b''
     body_size: int = 0
-    header_size:int = 4
 
     logger: logging.Logger
 
     def __init__(self, sock: socket.socket, logger=None):
-        self.sock = sock
-        self.write_lock = RLock()
-        self.read_lock = RLock()
-        self.acc_bytes = b''
-        self.header_size = 4
-        self.body_size = 0
         if logger is None:
             self.logger = logging.getLogger(__name__)
         else:
             self.logger = logger
+        self.sock = sock
+        self.write_lock = RLock()
+        self.read_lock = RLock()
+        self.acc_bytes = b''
+        self.body_size = 0
 
     def __str__(self):
         try:
@@ -81,40 +104,26 @@ class DuckSocket(object):
 
         return f'{id(self.sock)},local={local},peer={peer}'
 
-    def pack_size(self, size) -> bytes:
-        if self.header_size == 4:
-            return struct.pack('!I', size)
-        elif self.header_size == 8:
-            return struct.pack('!Q', size)
-        else:
-            raise RuntimeError(f'header_size error')
-
-    def unpack_size(self, data: bytes, offset=0) -> int:
-        if self.header_size == 4:
-            return struct.unpack('!I', data[offset:offset+4])[0]
-        elif self.header_size == 8:
-            return struct.unpack('!Q', data[offset:offset+8])[0]
-        else:
-            raise RuntimeError(f'header_size error')
-
     def send(self, data: bytes, ctx: DuckSocketCtx=None) -> None:
-        size = len(data)
+        data_size = len(data)
         if ctx is None:
-            ctx = DuckSocketCtx()
-            ctx.iid =  str(uuid.uuid4())
-            ctx.h_type = HEADER_TYPE_RPC_CALL
-        ctx.size = size
-
+            raise RuntimeError(f'ctx is None')
+        if not check_rpc_type(ctx.rpc_type):
+            raise RuntimeError(f'rpc_type error {ctx.rpc_type}')
+        if ctx.iid is None or len(ctx.iid) == 0:
+            ctx.iid = str(uuid.uuid4())
+        ctx.size = data_size
 
         ctx_data = ctx.to_bytes()
         ctx_size = len(ctx_data)
 
-        total_size = 4 + ctx_size + size # | 4 | header_data | body |
+        total_size = PACK_SIZE + ctx_size + PACK_SIZE + data_size
 
         with self.write_lock:
-            self.sock.sendall(struct.pack('!I', total_size))
-            self.sock.sendall(struct.pack('!I', ctx_size))
+            self.sock.sendall(pack_header(total_size))
+            self.sock.sendall(pack_header(ctx_size))
             self.sock.sendall(ctx_data)
+            self.sock.sendall(pack_header(data_size))
             self.sock.sendall(data)
             self.logger.debug(f'send to {self},ctx = {ctx}')
 
@@ -126,41 +135,40 @@ class DuckSocket(object):
 
     def _recv_header(self) -> RecvResult:
         with self.read_lock:
-            head_size = 4
-            data = self.sock.recv(head_size - len(self.acc_bytes))
+            data = self.sock.recv(PACK_SIZE - len(self.acc_bytes))
             if len(data) == 0:
                 res = RecvResult()
                 res.status = RecvStatus.SOCKET_CLOSED
                 return res
             self.acc_bytes += data
-            if len(self.acc_bytes) == head_size:
-                self.body_size = self.unpack_size(self.acc_bytes)
+            if len(self.acc_bytes) == PACK_SIZE:
+                self.body_size = unpack_header(self.acc_bytes, offset=0)
                 self.acc_bytes = b''
             res = RecvResult()
             res.status = RecvStatus.CONTINUE
             return res
 
+
+
     def _recv_body(self) -> RecvResult:
         with self.read_lock:
             data = self.sock.recv(self.body_size - len(self.acc_bytes))
-            self.logger.debug(f"{self} recv {len(data)} bytes")
             if len(data) == 0:
                 res = RecvResult()
                 res.status = RecvStatus.SOCKET_CLOSED
                 return res
             self.acc_bytes += data
             if len(self.acc_bytes) == self.body_size:
-                ctx_size = self.unpack_size(self.acc_bytes)
+                ctx_data = parse_data(self.acc_bytes, 0)
                 ctx = DuckSocketCtx()
-                ctx.from_bytes(self.acc_bytes, self.header_size, ctx_size)
-                self.logger.debug(f'{self} recv body,{ctx}')
-                data = self.acc_bytes[self.header_size+ctx_size:-1]
+                ctx.from_bytes(ctx_data)
+                self.logger.debug(f'{self} recv body, ctx = {ctx}')
                 self.body_size = 0
                 self.acc_bytes = b''
                 res = RecvResult()
                 res.status = RecvStatus.COMPLETE
                 res.ctx = ctx
-                res.data = data
+                res.data = parse_data(self.acc_bytes, PACK_SIZE+len(ctx_data))
                 return res
             res = RecvResult()
             res.status = RecvStatus.CONTINUE
