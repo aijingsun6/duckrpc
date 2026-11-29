@@ -5,12 +5,14 @@ import socket
 import ssl
 import os
 from threading import Thread, Event
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, Future
+
 
 from typing import Any, Union, Callable
 
 from .duck_factory import DuckFactory
 from .duck_rpc import RpcClient, RpcServer, RpcReply
+from .duck_socket import DuckSocket
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
 SEL = selectors.DefaultSelector()
@@ -18,10 +20,10 @@ DISPATCH_THREAD_SIZE_DEFAULT = min(32, (os.cpu_count() or 1) + 4)
 SOCKET_TYPE = Union[socket.socket, ssl.SSLSocket]
 
 class SelectorKeyData(object):
-    callback: Callable[[SOCKET_TYPE, int, Any], None]
+    callback: Callable[[SOCKET_TYPE, int, Any], Future]
     raw_sock: SOCKET_TYPE
     ref: Any
-    def __init__(self,callback:Callable[[SOCKET_TYPE, int, Any], None],ref=None):
+    def __init__(self,callback:Callable[[SOCKET_TYPE, int, Any], Future],ref=None):
         self.callback = callback
         self.ref = ref
 
@@ -69,13 +71,21 @@ class AIORpcServer(RpcServer):
     def stop(self, wait=True):
         pass
 
-    def accept(self, sock, mark: int, ref: Any):
+    def accept(self, sock:SOCKET_TYPE, mark: int, ref: Any) -> Future:
+        return self.dispatch_worker_executor.submit(self.do_accept, sock, mark, ref)
+
+    def do_accept(self,sock:SOCKET_TYPE, mark: int, ref: Any):
         conn, addr = sock.accept()  # 应当已就绪
         self.logger.info(f'accept {conn.getpeername()} from {addr}')
         conn.setblocking(False)
-        # sel.register(conn, selectors.EVENT_READ, read)
+        ref: DuckSocket = DuckSocket(sock=conn,logger=self.logger)
+        data: SelectorKeyData = SelectorKeyData(callback=self.read, ref=ref)
+        SEL.register(sock,selectors.EVENT_READ, data)
 
-    def read(self,sock, mark: int, ref: Any):
+    def read(self,sock:SOCKET_TYPE, mark: int, ref: Any) -> Future:
+        return self.dispatch_worker_executor.submit(self.do_read, sock, mark, ref)
+
+    def do_read(self,sock:SOCKET_TYPE, mark: int, ref: Any):
         pass
 
     def start(self, block=True):
