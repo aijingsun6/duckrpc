@@ -49,7 +49,7 @@ class BaseOnceRpcClient(RpcClient):
     def call(self, body: Any, timeout: Union[int, float, None]) -> RpcReply:
         self.send(RPC_TYPE_CALL, body, timeout)
         result = RpcReply()
-        for _ in range(2):
+        while True:
             reply = self.conn.recv()
             if reply.status == RecvStatus.SOCKET_CLOSED:
                 result.success = False
@@ -59,8 +59,6 @@ class BaseOnceRpcClient(RpcClient):
                 result.success = True
                 result.body = self.coder.decode(reply.data)
                 return result
-
-
 
     def cast(self, body: Any, timeout: Union[int, float, None]) -> bool:
         return self.send(RPC_TYPE_CAST, body, timeout)
@@ -97,7 +95,7 @@ class AIOOnceUdsRpcClient(BaseOnceRpcClient):
     def __init__(self, name: str, sock_path:str, coder: DuckCoder, logger=None):
         super().__init__(name,ClientSocketUdsFactory(sock_path),coder,logger)
 
-class AIORpcServer(RpcServer):
+class BaseRpcServer(RpcServer):
 
     logger: logging.Logger
     name: str
