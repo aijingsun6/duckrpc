@@ -5,11 +5,10 @@ import os
 from threading import Thread, Event
 from concurrent.futures import ThreadPoolExecutor, Future
 from typing import Any, Union, Callable, Optional
-
 from .duck_coder import DuckCoder
 from .duck_factory import DuckFactory
 from .duck_rpc import RpcClient, RpcServer, RpcReply
-from .duck_socket import DuckSocket, DuckSocketCtx, RecvResult, RecvStatus, SOCKET_TYPE
+from .duck_socket import DuckSocket, DuckSocketCtx, RecvResult, RecvStatus
 from .duck_handler import DuckHandler
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
@@ -20,14 +19,14 @@ DISPATCH_WORKER_SIZE_DEFAULT = min(16, (os.cpu_count() or 1))
 
 
 class SelectorKeyData(object):
-    callback: Callable[[DuckSocket, int, Any], Future]
+    callback: Callable[[DuckSocket, int], Future]
     sock: DuckSocket
-    ref: Any
-    def __init__(self,callback:Callable[[DuckSocket, int, Any], Future],ref=None):
+    def __init__(self,callback:Callable[[DuckSocket, int], Future], sock: DuckSocket):
         self.callback = callback
-        self.ref = ref
+        self.sock = sock
 
 class AIORpcClient(RpcClient):
+
     def call(self, body: Any, timeout: Union[int, float, None]) -> RpcReply:
         pass
 
@@ -51,7 +50,7 @@ class AIORpcServer(RpcServer):
     factory: DuckFactory
     coder: DuckCoder
     handler: DuckHandler
-    svr_sock: SOCKET_TYPE
+    svr_sock: DuckSocket
     backlog: int
     loop_flag: bool
     loop_event: Event
@@ -85,7 +84,7 @@ class AIORpcServer(RpcServer):
     def stop(self, wait=True):
         self.factory.destroy(self.svr_sock)
         try:
-            SEL.unregister(self.svr_sock)
+            SEL.unregister(self.svr_sock.sock)
             self.svr_sock.close()
         except Exception:
             pass
@@ -101,31 +100,30 @@ class AIORpcServer(RpcServer):
         self.recv_worker_executor.shutdown(wait=wait)
         self.dispatch_worker_executor.shutdown(wait=wait)
 
-    def accept(self, sock:DuckSocket, mark: int, ref: Any) -> Future:
-        return self.recv_worker_executor.submit(self.do_accept, sock, mark, ref)
+    def accept(self, sock:DuckSocket, mark: int) -> Future:
+        return self.recv_worker_executor.submit(self.do_accept, sock, mark)
 
-    def do_accept(self,sock:DuckSocket, mark: int, ref: Any):
+    def do_accept(self,sock:DuckSocket, mark: int):
         conn, addr = sock.sock.accept()  # 应当已就绪
         self.logger.info(f'{self.name} accept conn, {conn.getpeername()}, {addr}')
         conn.setblocking(False)
         ds: DuckSocket = DuckSocket(sock=conn,logger=self.logger)
-        data: SelectorKeyData = SelectorKeyData(callback=self.read, ref=ds)
+        data: SelectorKeyData = SelectorKeyData(callback=self.read, sock=ds)
         SEL.register(conn, selectors.EVENT_READ, data)
-        self.active_sock.add(conn)
+        self.active_sock.add(ds)
 
-    def read(self,sock:DuckSocket, mark: int, ref: Any) -> Future:
-        return self.recv_worker_executor.submit(self.do_read, sock, mark, ref)
+    def read(self,sock:DuckSocket, mark: int) -> Future:
+        return self.recv_worker_executor.submit(self.do_read, sock, mark)
 
-    def do_read(self,sock:DuckSocket, mark: int, ref: SelectorKeyData):
-        ds: DuckSocket = ref.ref
-        rr: RecvResult = ds.recv()
+    def do_read(self,sock:DuckSocket, mark: int):
+        rr: RecvResult = sock.recv()
         if rr.status == RecvStatus.SOCKET_CLOSED:
-            self.dispatch_worker_executor.submit(self.do_handle_close, ds)
+            self.dispatch_worker_executor.submit(self.do_handle_close, sock)
             SEL.unregister(sock.sock)
-            ds.close()
+            sock.close()
             self.active_sock.remove(sock)
         elif rr.status == RecvStatus.COMPLETE:
-            self.dispatch_worker_executor.submit(self.do_handle_data, ds, rr.ctx, rr.data)
+            self.dispatch_worker_executor.submit(self.do_handle_data, sock, rr.ctx, rr.data)
 
     def do_handle_close(self, sock: DuckSocket):
         self.handler.handler_socket_close(sock)
@@ -136,17 +134,17 @@ class AIORpcServer(RpcServer):
     def start(self, block=True):
         self.logger.info(f'{self.name} start, block = {block}')
         self.loop_flag = True
-        self.svr_sock = self.factory.create()
-        self.svr_sock.setblocking(False)
-        self.svr_sock.listen(self.backlog)
-        data: SelectorKeyData = SelectorKeyData(callback=self.accept, ref=None)
-        SEL.register(self.svr_sock, selectors.EVENT_READ, data)
+        sock = self.factory.create()
+        sock.setblocking(False)
+        sock.listen(self.backlog)
+        self.svr_sock = DuckSocket(sock, logger=self.logger)
+        data: SelectorKeyData = SelectorKeyData(callback=self.accept, sock = self.svr_sock)
+        SEL.register(sock, selectors.EVENT_READ, data)
         if block:
             self.loop()
         else:
             self.main_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f'{self.name}-main')
             self.main_executor.submit(self.loop)
-
 
     def loop(self):
         while self.loop_flag:
@@ -165,7 +163,7 @@ class SelectorMain(object):
             acc: list[Future] = []
             for key, mask in events:
                 data: SelectorKeyData = key.data
-                fu = data.callback(data.sock, mask, data.ref)
+                fu = data.callback(data.sock, mask)
                 acc.append(fu)
 
 
