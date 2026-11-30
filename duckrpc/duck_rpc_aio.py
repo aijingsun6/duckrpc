@@ -8,7 +8,8 @@ from typing import Any, Union, Callable, Optional
 from .duck_coder import DuckCoder
 from .duck_factory import DuckFactory
 from .duck_rpc import RpcClient, RpcServer, RpcReply
-from .duck_socket import DuckSocket, DuckSocketCtx, RecvResult, RecvStatus
+from .duck_socket import DuckSocket, DuckSocketCtx, RecvResult, RecvStatus, RPC_TYPE_CALL, RPC_TYPE_CAST, \
+    RPC_TYPE_CALL_REPLY
 from .duck_handler import DuckHandler
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ class SelectorKeyData(object):
         self.callback = callback
         self.sock = sock
 
-class AIORpcClient(RpcClient):
+class AIOOnceRpcClient(RpcClient):
 
     def call(self, body: Any, timeout: Union[int, float, None]) -> RpcReply:
         pass
@@ -129,7 +130,15 @@ class AIORpcServer(RpcServer):
         self.handler.handler_socket_close(sock)
 
     def do_handle_data(self,  sock: DuckSocket, ctx: DuckSocketCtx, data: bytes):
-        self.handler.handler(sock, ctx, self.coder.decode(data))
+        if ctx.rpc_type == RPC_TYPE_CAST:
+            self.handler.handler(sock, self.coder.decode(data))
+        elif ctx.rpc_type == RPC_TYPE_CALL:
+            reply = self.handler.handler(sock, self.coder.decode(data))
+            if reply is not None:
+                reply_ctx = DuckSocketCtx()
+                reply_ctx.iid = ctx.iid
+                reply_ctx.rpc_type = RPC_TYPE_CALL_REPLY
+                sock.send(self.coder.encode(reply), reply_ctx)
 
     def start(self, block=True):
         self.logger.info(f'{self.name} start, block = {block}')

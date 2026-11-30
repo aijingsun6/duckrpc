@@ -4,8 +4,9 @@ from typing import Optional, Any
 from .duck_socket import DuckSocket, DuckSocketCtx
 
 class DuckHandler(ABC):
+
     @abstractmethod
-    def handler(self, sock: DuckSocket, ctc: DuckSocketCtx, data: Any) -> Optional[any]:
+    def handler(self, sock: DuckSocket, data: Any) -> Optional[Any]:
         raise NotImplementedError()
 
     @abstractmethod
