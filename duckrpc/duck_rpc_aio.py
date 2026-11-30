@@ -2,14 +2,15 @@ import selectors
 import atexit
 import logging
 import os
+import uuid
 from threading import Thread, Event
 from concurrent.futures import ThreadPoolExecutor, Future
 from typing import Any, Union, Callable, Optional
 from .duck_coder import DuckCoder
 from .duck_factory import DuckFactory
 from .duck_rpc import RpcClient, RpcServer, RpcReply
-from .duck_socket import DuckSocket, DuckSocketCtx, RecvResult, RecvStatus, RPC_TYPE_CALL, RPC_TYPE_CAST, \
-    RPC_TYPE_CALL_REPLY
+from .duck_socket import DuckSocket, DuckSocketCtx, RecvResult, RecvStatus
+from .duck_socket import  RPC_TYPE_CALL, RPC_TYPE_CAST, RPC_TYPE_CALL_REPLY, SOCKET_TYPE
 from .duck_handler import DuckHandler
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
@@ -27,28 +28,73 @@ class SelectorKeyData(object):
         self.sock = sock
 
 class AIOOnceRpcClient(RpcClient):
+    logger: logging.Logger
+    name: str
+    factory: DuckFactory[SOCKET_TYPE]
+    coder: DuckCoder
+    conn: Optional[DuckSocket]
+    close_flag: bool
+
+    def __init__(self,name:str, factory: DuckFactory[SOCKET_TYPE], coder: DuckCoder,logger=None):
+        if logger is None:
+            self.logger = logging.getLogger(__name__)
+        else:
+            self.logger = logger
+        self.name = name
+        self.factory = factory
+        self.coder = coder
+        self.conn = None
+        self.close_flag = False
 
     def call(self, body: Any, timeout: Union[int, float, None]) -> RpcReply:
-        pass
+        self.send(RPC_TYPE_CALL, body, timeout)
+        result = RpcReply()
+        for _ in range(2):
+            reply = self.conn.recv()
+            if reply.status == RecvStatus.SOCKET_CLOSED:
+                result.success = False
+                result.error_msg = f'remote close'
+                return result
+            elif reply.status == RecvStatus.COMPLETE:
+                result.success = True
+                result.body = self.coder.decode(reply.data)
+                return result
+
+
 
     def cast(self, body: Any, timeout: Union[int, float, None]) -> bool:
-        pass
+        return self.send(RPC_TYPE_CAST, body, timeout)
+
+    def send(self, rpc_type:str, body: Any, timeout: Union[int, float, None]) -> bool:
+        ctx = DuckSocketCtx()
+        ctx.rpc_type = rpc_type
+        ctx.iid = str(uuid.uuid4())
+        data = self.coder.encode(body)
+        self.conn.sock.settimeout(timeout)
+        self.conn.send(data, ctx)
+        return True
 
     def __enter__(self):
-        pass
+        sock = self.factory.create()
+        self.conn = DuckSocket(sock=sock, logger=self.logger)
+        return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        pass
+        self.close()
 
     def close(self):
-        pass
+        if self.close_flag:
+            return
+        if self.conn:
+            self.conn.close()
+        self.close_flag = True
 
 
 class AIORpcServer(RpcServer):
 
     logger: logging.Logger
     name: str
-    factory: DuckFactory
+    factory: DuckFactory[SOCKET_TYPE]
     coder: DuckCoder
     handler: DuckHandler
     svr_sock: DuckSocket
@@ -61,7 +107,7 @@ class AIORpcServer(RpcServer):
     dispatch_worker_executor: ThreadPoolExecutor
 
 
-    def __init__(self,name:str, factory: DuckFactory, coder: DuckCoder, handler: DuckHandler,
+    def __init__(self,name:str, factory: DuckFactory[SOCKET_TYPE], coder: DuckCoder, handler: DuckHandler,
                  backlog=1,
                  recv_worker_size=RECV_WORKER_SIZE_DEFAULT,
                  dispatch_worker_size=DISPATCH_WORKER_SIZE_DEFAULT,
@@ -83,7 +129,7 @@ class AIORpcServer(RpcServer):
         self.dispatch_worker_executor = ThreadPoolExecutor(max_workers=dispatch_worker_size,thread_name_prefix=f'{self.name}-dispatch')
 
     def stop(self, wait=True):
-        self.factory.destroy(self.svr_sock)
+        self.factory.destroy(self.svr_sock.sock)
         try:
             SEL.unregister(self.svr_sock.sock)
             self.svr_sock.close()
