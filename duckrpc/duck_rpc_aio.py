@@ -7,7 +7,7 @@ from threading import Thread, Event
 from concurrent.futures import ThreadPoolExecutor, Future
 from typing import Any, Union, Callable, Optional
 from .duck_coder import DuckCoder
-from .duck_factory import DuckFactory
+from .duck_factory import DuckFactory, ClientSocketFactory, ClientSocketUdsFactory
 from .duck_rpc import RpcClient, RpcServer, RpcReply
 from .duck_socket import DuckSocket, DuckSocketCtx, RecvResult, RecvStatus
 from .duck_socket import  RPC_TYPE_CALL, RPC_TYPE_CAST, RPC_TYPE_CALL_REPLY, SOCKET_TYPE
@@ -27,7 +27,7 @@ class SelectorKeyData(object):
         self.callback = callback
         self.sock = sock
 
-class AIOOnceRpcClient(RpcClient):
+class BaseOnceRpcClient(RpcClient):
     logger: logging.Logger
     name: str
     factory: DuckFactory[SOCKET_TYPE]
@@ -89,6 +89,13 @@ class AIOOnceRpcClient(RpcClient):
             self.conn.close()
         self.close_flag = True
 
+class AIOOnceRpcClient(BaseOnceRpcClient):
+    def __init__(self, name: str, host:str,port:int, coder: DuckCoder, logger=None):
+        super().__init__(name,ClientSocketFactory(host,port),coder,logger)
+
+class AIOOnceUdsRpcClient(BaseOnceRpcClient):
+    def __init__(self, name: str, sock_path:str, coder: DuckCoder, logger=None):
+        super().__init__(name,ClientSocketUdsFactory(sock_path),coder,logger)
 
 class AIORpcServer(RpcServer):
 
