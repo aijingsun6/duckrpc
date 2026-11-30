@@ -13,6 +13,8 @@ RPC_TYPE_CALL_REPLY = 'RPC_CALL_REPLY'
 RPC_TYPE_CAST = 'RPC_CAST'
 PACK_SIZE = 4
 
+SOCKET_TYPE = Union[socket.socket, ssl.SSLSocket]
+
 def pack_header(value:int) -> bytes:
     if PACK_SIZE == 4:
         return struct.pack('!I', value)
@@ -73,7 +75,7 @@ class RecvResult(object):
     data: Optional[bytes]
 
 class DuckSocket(object):
-    sock: Union[socket.socket, ssl.SSLSocket]
+    sock: SOCKET_TYPE
     write_lock: RLock
     read_lock: RLock
 
@@ -82,7 +84,7 @@ class DuckSocket(object):
 
     logger: logging.Logger
 
-    def __init__(self, sock: Union[socket.socket, ssl.SSLSocket], logger=None):
+    def __init__(self, sock: SOCKET_TYPE, logger=None):
         if logger is None:
             self.logger = logging.getLogger(__name__)
         else:
@@ -174,3 +176,26 @@ class DuckSocket(object):
             res = RecvResult()
             res.status = RecvStatus.CONTINUE
             return res
+
+    def close(self):
+        self.logger.info(f'close {self}')
+        self.sock.settimeout(1)
+        try:
+            self.sock.shutdown(socket.SHUT_WR)
+        except Exception:
+            pass
+
+        try:
+            while True:
+                buf = self.sock.recv(1024)
+                if not buf:
+                    break
+        except Exception:
+            pass
+
+        try:
+            self.sock.shutdown(socket.SHUT_RD)
+        except Exception:
+            pass
+        finally:
+            self.sock.close()

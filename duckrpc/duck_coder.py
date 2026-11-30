@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from typing import Any
 import json
 
-class Coder(ABC):
+class DuckCoder(ABC):
 
     @abstractmethod
     def encode(self, body: Any) -> bytes:
@@ -13,7 +13,7 @@ class Coder(ABC):
         raise NotImplementedError()
 
 
-class JsonCoder(Coder):
+class JsonCoder(DuckCoder):
     def encode(self, body: Any) -> bytes:
         return json.dumps(body).encode('utf-8')
 

@@ -4,33 +4,34 @@ from threading import RLock
 import logging
 import time
 from abc import ABC, abstractmethod
-from typing import Optional, Union
+from typing import Optional, Union,Generic,TypeVar
 from .duck_factory import DuckFactory
 
+T = TypeVar("T")
 CORE_SIZE_DEFAULT = 8
 MAX_SIZE_DEFAULT = 16
 
-class DuckPool(ABC):
+class DuckPool(ABC, Generic[T]):
 
     @abstractmethod
-    def check_out(self, timeout: Union[None, int, float] = None) -> Optional[any]:
+    def check_out(self, timeout: Union[None, int, float] = None) -> Optional[T]:
         raise NotImplementedError()
 
     @abstractmethod
-    def check_in(self, item: any) -> None:
+    def check_in(self, item: T) -> None:
         raise NotImplementedError()
 
     @abstractmethod
-    def remove(self, item: any) -> None:
+    def remove(self, item: T) -> None:
         raise NotImplementedError()
 
     @abstractmethod
     def close(self):
         raise NotImplementedError()
 
-class DuckPoolImpl(DuckPool):
+class DuckPoolImpl(DuckPool[T]):
     name: str
-    factory: DuckFactory
+    factory: DuckFactory[T]
     core_size: int
     max_size: int
     logger: logging.Logger
@@ -40,7 +41,7 @@ class DuckPoolImpl(DuckPool):
     idle_q: Queue[any]
     shutdown_flag: bool = False
 
-    def __init__(self, name: str, factory: DuckFactory, core_size=CORE_SIZE_DEFAULT,max_size=MAX_SIZE_DEFAULT,logger=None):
+    def __init__(self, name: str, factory: DuckFactory[T], core_size=CORE_SIZE_DEFAULT,max_size=MAX_SIZE_DEFAULT,logger=None):
         if logger is None:
             self.logger = logging.getLogger(__name__)
         else:
@@ -64,7 +65,7 @@ class DuckPoolImpl(DuckPool):
                 self.idle_q.put(item)
 
 
-    def check_in(self, item: any) -> None:
+    def check_in(self, item: T) -> None:
         if self.shutdown_flag:
             raise RuntimeError(f"pool {self.name} has shutdown.")
         logging.debug("check_in {}".format(item))
@@ -74,7 +75,7 @@ class DuckPoolImpl(DuckPool):
             else:
                 self.logger.info(f"check_in {item} not valid.")
 
-    def check_out(self, timeout: Union[None, int, float] = None) -> Optional[any]:
+    def check_out(self, timeout: Union[None, int, float] = None) -> Optional[T]:
         if self.shutdown_flag:
             raise RuntimeError(f"pool {self.name} has shutdown.")
 
@@ -114,7 +115,7 @@ class DuckPoolImpl(DuckPool):
             raise
 
 
-    def remove(self, item: any) -> None:
+    def remove(self, item: T) -> None:
         with self.lock:
             if item not in self.all_items:
                 return
