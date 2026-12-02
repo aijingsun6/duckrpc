@@ -2,13 +2,12 @@ import selectors
 import atexit
 import logging
 import os
-import uuid
 from threading import Thread, Event
 from concurrent.futures import ThreadPoolExecutor, Future
-from typing import Any, Union, Callable, Optional
+from typing import Callable, Optional
 from .duck_coder import DuckCoder
-from .duck_factory import DuckFactory, ClientSocketFactory, ClientSocketUdsFactory, ServerSocketFactory, ServerSocketUdsFactory
-from .duck_rpc import RpcClient, RpcServer, RpcReply
+from .duck_factory import DuckFactory, ServerSocketFactory, ServerSocketUdsFactory
+from .duck_rpc import RpcServer
 from .duck_socket import DuckSocket, DuckSocketCtx, RecvResult, RecvStatus
 from .duck_socket import  RPC_TYPE_CALL, RPC_TYPE_CAST, RPC_TYPE_CALL_REPLY, SOCKET_TYPE
 from .duck_handler import DuckHandler
