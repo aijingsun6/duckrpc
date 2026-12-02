@@ -45,7 +45,7 @@ class DuckSocketCtx(object):
     size: int
 
     def __str__(self) -> str:
-        return f'iid = {self.iid}, rpc_type = {self.rpc_type}, size = {self.size}'
+        return f'DuckSocketCtx[iid={self.iid}, rpc_type={self.rpc_type}, size={self.size}]'
 
     def to_bytes(self) -> bytes:
         return json.dumps({
@@ -77,8 +77,8 @@ class RecvResult(object):
         self.status = RecvStatus.SOCKET_CLOSED
         self.ctx = None
         self.data = None
-    def __str__(self):
-        return f'status = {self.status}, ctx = {self.ctx}'
+    def __str__(self) -> str:
+        return f'RecvResult[status={self.status},ctx={self.ctx}]'
 
 class DuckSocket(object):
     sock: SOCKET_TYPE
@@ -101,7 +101,7 @@ class DuckSocket(object):
         self.acc_bytes = b''
         self.body_size = 0
 
-    def __str__(self):
+    def __str__(self)->str:
         try:
             local = self.sock.getsockname()
         except Exception:
@@ -110,7 +110,7 @@ class DuckSocket(object):
             peer = self.sock.getpeername()
         except Exception:
             peer = ''
-        return f'{id(self.sock)},local={local},peer={peer}'
+        return f'DuckSocket[id={id(self.sock)},local={local},peer={peer}]'
 
     def send(self, data: bytes, ctx: DuckSocketCtx=None) -> None:
         data_size = len(data)
@@ -133,7 +133,7 @@ class DuckSocket(object):
             self.sock.sendall(ctx_data)
             self.sock.sendall(pack_header(data_size))
             self.sock.sendall(data)
-            self.logger.debug(f'send to {self},ctx = {ctx}')
+            self.logger.debug(f'send to {self},ctx={ctx}')
 
     def recv(self) -> RecvResult:
         if self.body_size == 0:
@@ -168,7 +168,7 @@ class DuckSocket(object):
                 ctx_data = parse_data(self.acc_bytes, 0)
                 ctx = DuckSocketCtx()
                 ctx.from_bytes(ctx_data)
-                self.logger.debug(f'{self} recv body, ctx = {ctx}')
+                self.logger.debug(f'{self} recv body, ctx={ctx}')
                 res = RecvResult()
                 res.status = RecvStatus.COMPLETE
                 res.ctx = ctx

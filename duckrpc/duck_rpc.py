@@ -9,8 +9,8 @@ class RpcReply(object):
         self.success = False
         self.body = None
         self.error_msg = None
-    def __str__(self):
-        return f'success={self.success},error_msg={self.error_msg},body={self.body}'
+    def __str__(self) -> str:
+        return f'RpcReply[success={self.success},error_msg={self.error_msg},body={self.body}]'
 
 class RpcClient(ABC):
 

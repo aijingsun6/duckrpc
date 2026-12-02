@@ -36,7 +36,9 @@ class TestAIORpcServer(unittest.TestCase):
         with AIOOnceRpcClient('client',HOST, PORT,JsonCoder()) as client:
             data = {'action':'ping'}
             r = client.call(data,timeout=5)
-            LOGGER.info(f'{r}')
+            self.assertEqual(data, r.body)
+            data = {'hello':'world'}
+            r = client.call(data,timeout=5)
             self.assertEqual(data, r.body)
 
 

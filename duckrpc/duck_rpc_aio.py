@@ -153,12 +153,11 @@ class BaseRpcServer(RpcServer):
         self.dispatch_worker_executor.shutdown(wait=wait)
 
     def accept(self, sock:DuckSocket, mark: int) -> Future:
-        LOGGER.debug(f'{self.name} accept with {sock}')
         return self.recv_worker_executor.submit(self.do_accept, sock, mark)
 
     def do_accept(self,sock:DuckSocket, mark: int):
         conn, addr = sock.sock.accept()  # 应当已就绪
-        self.logger.info(f'{self.name} accept conn, {addr}')
+        self.logger.info(f'{self.name} accept conn, addr:{addr}')
         conn.setblocking(False)
         ds: DuckSocket = DuckSocket(sock=conn,logger=self.logger)
         data: SelectorKeyData = SelectorKeyData(callback=self.read, sock=ds)
@@ -166,7 +165,6 @@ class BaseRpcServer(RpcServer):
         self.active_sock.add(ds)
 
     def read(self,sock:DuckSocket, mark: int) -> Future:
-        LOGGER.debug(f'{self.name} read with {sock}')
         return self.recv_worker_executor.submit(self.do_read, sock, mark)
 
     def do_read(self,sock:DuckSocket, mark: int):
@@ -217,9 +215,11 @@ class BaseRpcServer(RpcServer):
 class SelectorMain(object):
     loop: bool
     thread: Thread
+    timeout: float
 
     def __init__(self):
         self.loop = True
+        self.timeout = 2
 
     def run(self):
         LOGGER.info(f'run...')
@@ -231,14 +231,18 @@ class SelectorMain(object):
                 fu = data.callback(data.sock, mask)
                 acc.append(fu)
             for fu in acc:
-                fu.result(timeout=1)
+                try:
+                    fu.result(timeout=self.timeout)
+                except Exception as error:
+                    LOGGER.info(f'callback fail with {error}')
 
 
     def start(self):
-        self.thread = Thread(daemon=True,  name = 'duck_rpc_aio_loop', target=self.run)
+        self.thread = Thread(daemon=True,  name = 'duck_rpc_select_loop', target=self.run)
         self.thread.start()
 
     def stop(self):
+        LOGGER.info(f'stop...')
         self.loop = False
 
 class AIORpcServer(BaseRpcServer):
