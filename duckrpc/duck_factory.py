@@ -1,3 +1,4 @@
+import os
 from abc import ABC, abstractmethod
 from typing import Generic, TypeVar
 from .duck_socket import SOCKET_TYPE
@@ -56,6 +57,43 @@ class ClientSocketUdsFactory(DuckFactory[SOCKET_TYPE]):
     def create(self) -> SOCKET_TYPE:
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.connect(self.sock_path)
+        return sock
+
+    def destroy(self, value: SOCKET_TYPE) -> None:
+        pass
+
+class ServerSocketFactory(DuckFactory[SOCKET_TYPE]):
+    host: str
+    port: int
+
+    def __init__(self,  host: str, port: int):
+        self.host = host
+        self.port = port
+
+    def create(self) -> SOCKET_TYPE:
+        if ip_type(self.host) == IPV4:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.bind((self.host, self.port))
+            return sock
+        elif ip_type(self.host) == IPV6:
+            sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+            sock.bind((self.host, self.port))
+            return sock
+
+    def destroy(self, value: SOCKET_TYPE) -> None:
+        pass
+
+class ServerSocketUdsFactory(DuckFactory[SOCKET_TYPE]):
+    sock_path: str
+
+    def __init__(self,  sock_path: str):
+        self.sock_path = sock_path
+
+    def create(self) -> SOCKET_TYPE:
+        if os.path.exists(self.sock_path):
+            os.unlink(self.sock_path)
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.bind(self.sock_path)
         return sock
 
     def destroy(self, value: SOCKET_TYPE) -> None:

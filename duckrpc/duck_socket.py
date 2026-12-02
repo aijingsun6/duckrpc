@@ -73,6 +73,12 @@ class RecvResult(object):
     status: RecvStatus
     ctx: Optional[DuckSocketCtx]
     data: Optional[bytes]
+    def __init__(self):
+        self.status = RecvStatus.SOCKET_CLOSED
+        self.ctx = None
+        self.data = None
+    def __str__(self):
+        return f'status = {self.status}, ctx = {self.ctx}'
 
 class DuckSocket(object):
     sock: SOCKET_TYPE
@@ -104,7 +110,6 @@ class DuckSocket(object):
             peer = self.sock.getpeername()
         except Exception:
             peer = ''
-
         return f'{id(self.sock)},local={local},peer={peer}'
 
     def send(self, data: bytes, ctx: DuckSocketCtx=None) -> None:
@@ -151,8 +156,6 @@ class DuckSocket(object):
             res.status = RecvStatus.CONTINUE
             return res
 
-
-
     def _recv_body(self) -> RecvResult:
         with self.read_lock:
             data = self.sock.recv(self.body_size - len(self.acc_bytes))
@@ -166,12 +169,12 @@ class DuckSocket(object):
                 ctx = DuckSocketCtx()
                 ctx.from_bytes(ctx_data)
                 self.logger.debug(f'{self} recv body, ctx = {ctx}')
-                self.body_size = 0
-                self.acc_bytes = b''
                 res = RecvResult()
                 res.status = RecvStatus.COMPLETE
                 res.ctx = ctx
                 res.data = parse_data(self.acc_bytes, PACK_SIZE+len(ctx_data))
+                self.body_size = 0
+                self.acc_bytes = b''
                 return res
             res = RecvResult()
             res.status = RecvStatus.CONTINUE

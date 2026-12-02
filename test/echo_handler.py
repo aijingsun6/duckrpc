@@ -1,0 +1,17 @@
+from typing import Any, Optional
+import logging
+from duckrpc.duck_handler import DuckHandler
+
+from duckrpc.duck_socket import DuckSocket
+
+LOGGER = logging.getLogger(__name__)
+
+
+class EchoHandler(DuckHandler):
+    def handler(self, sock: DuckSocket, data: Any) -> Optional[Any]:
+        LOGGER.info(f'handle {data} from {sock}')
+        return data
+
+    def handler_socket_close(self, sock: DuckSocket) -> None:
+        LOGGER.info(f'handler_socket_close with {sock}')
+

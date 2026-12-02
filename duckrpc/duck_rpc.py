@@ -5,6 +5,12 @@ class RpcReply(object):
     success: bool
     body: Optional[Any]
     error_msg: Optional[str]
+    def __init__(self):
+        self.success = False
+        self.body = None
+        self.error_msg = None
+    def __str__(self):
+        return f'success={self.success},error_msg={self.error_msg},body={self.body}'
 
 class RpcClient(ABC):
 

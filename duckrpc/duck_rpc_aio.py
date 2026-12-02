@@ -7,7 +7,7 @@ from threading import Thread, Event
 from concurrent.futures import ThreadPoolExecutor, Future
 from typing import Any, Union, Callable, Optional
 from .duck_coder import DuckCoder
-from .duck_factory import DuckFactory, ClientSocketFactory, ClientSocketUdsFactory
+from .duck_factory import DuckFactory, ClientSocketFactory, ClientSocketUdsFactory, ServerSocketFactory, ServerSocketUdsFactory
 from .duck_rpc import RpcClient, RpcServer, RpcReply
 from .duck_socket import DuckSocket, DuckSocketCtx, RecvResult, RecvStatus
 from .duck_socket import  RPC_TYPE_CALL, RPC_TYPE_CAST, RPC_TYPE_CALL_REPLY, SOCKET_TYPE
@@ -153,11 +153,12 @@ class BaseRpcServer(RpcServer):
         self.dispatch_worker_executor.shutdown(wait=wait)
 
     def accept(self, sock:DuckSocket, mark: int) -> Future:
+        LOGGER.debug(f'{self.name} accept with {sock}')
         return self.recv_worker_executor.submit(self.do_accept, sock, mark)
 
     def do_accept(self,sock:DuckSocket, mark: int):
         conn, addr = sock.sock.accept()  # 应当已就绪
-        self.logger.info(f'{self.name} accept conn, {conn.getpeername()}, {addr}')
+        self.logger.info(f'{self.name} accept conn, {addr}')
         conn.setblocking(False)
         ds: DuckSocket = DuckSocket(sock=conn,logger=self.logger)
         data: SelectorKeyData = SelectorKeyData(callback=self.read, sock=ds)
@@ -165,10 +166,12 @@ class BaseRpcServer(RpcServer):
         self.active_sock.add(ds)
 
     def read(self,sock:DuckSocket, mark: int) -> Future:
+        LOGGER.debug(f'{self.name} read with {sock}')
         return self.recv_worker_executor.submit(self.do_read, sock, mark)
 
     def do_read(self,sock:DuckSocket, mark: int):
         rr: RecvResult = sock.recv()
+        LOGGER.debug(f'{self.name} do_read {rr}')
         if rr.status == RecvStatus.SOCKET_CLOSED:
             self.dispatch_worker_executor.submit(self.do_handle_close, sock)
             SEL.unregister(sock.sock)
@@ -198,6 +201,7 @@ class BaseRpcServer(RpcServer):
         sock.setblocking(False)
         sock.listen(self.backlog)
         self.svr_sock = DuckSocket(sock, logger=self.logger)
+        self.logger.info(f'svr_sock : {self.svr_sock}')
         data: SelectorKeyData = SelectorKeyData(callback=self.accept, sock = self.svr_sock)
         SEL.register(sock, selectors.EVENT_READ, data)
         if block:
@@ -218,6 +222,7 @@ class SelectorMain(object):
         self.loop = True
 
     def run(self):
+        LOGGER.info(f'run...')
         while self.loop:
             events = SEL.select()
             acc: list[Future] = []
@@ -225,6 +230,8 @@ class SelectorMain(object):
                 data: SelectorKeyData = key.data
                 fu = data.callback(data.sock, mask)
                 acc.append(fu)
+            for fu in acc:
+                fu.result(timeout=1)
 
 
     def start(self):
@@ -234,6 +241,35 @@ class SelectorMain(object):
     def stop(self):
         self.loop = False
 
+class AIORpcServer(BaseRpcServer):
+    def __init__(self,name:str, host: str, port:int, coder: DuckCoder, handler: DuckHandler,
+                 backlog=1,
+                 recv_worker_size=RECV_WORKER_SIZE_DEFAULT,
+                 dispatch_worker_size=DISPATCH_WORKER_SIZE_DEFAULT,
+                 logger=None):
+        super().__init__(name,
+                         ServerSocketFactory(host,port),
+                         coder,
+                         handler,
+                         backlog=backlog,
+                         recv_worker_size=recv_worker_size,
+                         dispatch_worker_size=dispatch_worker_size,
+                         logger=logger)
+
+class AIOUdsRpcServer(BaseRpcServer):
+    def __init__(self,name:str, sock_path:str, coder: DuckCoder, handler: DuckHandler,
+                 backlog=1,
+                 recv_worker_size=RECV_WORKER_SIZE_DEFAULT,
+                 dispatch_worker_size=DISPATCH_WORKER_SIZE_DEFAULT,
+                 logger=None):
+        super().__init__(name,
+                         ServerSocketUdsFactory(sock_path),
+                         coder,
+                         handler,
+                         backlog=backlog,
+                         recv_worker_size=recv_worker_size,
+                         dispatch_worker_size=dispatch_worker_size,
+                         logger=logger)
 
 __MAIN: SelectorMain = SelectorMain()
 __MAIN.start()
