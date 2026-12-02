@@ -2,7 +2,8 @@ import unittest
 import sys
 import logging
 
-from duckrpc.duck_rpc_aio import AIORpcServer, AIOOnceRpcClient
+from duckrpc.duck_rpc_aio import AIORpcServer
+from duckrpc.duck_rpc_client import OnceRpcClient
 from duckrpc.duck_coder import JsonCoder
 import echo_handler
 
@@ -33,7 +34,7 @@ class TestAIORpcServer(unittest.TestCase):
         cls.rpc_svr.stop()
 
     def test_echo(self):
-        with AIOOnceRpcClient('client',HOST, PORT,JsonCoder()) as client:
+        with OnceRpcClient('client',HOST, PORT,JsonCoder()) as client:
             data = {'action':'ping'}
             r = client.call(data,timeout=5)
             self.assertEqual(data, r.body)
