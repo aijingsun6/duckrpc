@@ -2,15 +2,18 @@ import selectors
 import atexit
 import logging
 import os
+import queue
 from threading import Thread, Event
 from concurrent.futures import ThreadPoolExecutor, Future
 from typing import Callable, Optional, Any, Union
+
 from .duck_coder import DuckCoder
 from .duck_factory import DuckFactory, ServerSocketFactory, ServerSocketUdsFactory
 from .duck_rpc import RpcServer, RpcClient, RpcReply
 from .duck_socket import DuckSocket, DuckSocketCtx, RecvResult, RecvStatus
 from .duck_socket import  RPC_TYPE_CALL, RPC_TYPE_CAST, RPC_TYPE_CALL_REPLY, SOCKET_TYPE
 from .duck_handler import DuckHandler
+from .duck_pool import DuckPool, DuckPoolImpl
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
 SEL = selectors.DefaultSelector()
@@ -28,10 +31,29 @@ class SelectorKeyData(object):
     def __str__(self) -> str:
         return f'SelectorKeyData[callback={self.callback},sock:{self.sock}]'
 
-class BaseRpcClient(RpcClient):
+class BaseRpcClient(RpcClient, DuckFactory[DuckSocket]):
+    logger: logging.Logger
+    name: str
+    factory: DuckFactory[SOCKET_TYPE]
+    coder: DuckCoder
+    dispatch_worker_executor: ThreadPoolExecutor
+    reply_dict: dict[str, queue.Queue[Any]]
+    pool: DuckPool[DuckSocket]
 
-    def __init__(self):
-        pass
+    def __init__(self,name:str,factory:DuckFactory[SOCKET_TYPE],coder: DuckCoder,
+                 core_size=8,
+                 max_size=16,
+                 logger=None):
+        if logger is not None:
+            self.logger = logger
+        else:
+            self.logger = LOGGER
+        self.name = name
+        self.factory = factory
+        self.coder = coder
+        self.dispatch_worker_executor = ThreadPoolExecutor(max_workers=max_size,thread_name_prefix=f'{self.name}-dispatch')
+        self.reply_dict = dict()
+        self.pool = DuckPoolImpl(self.name, self, core_size=core_size, max_size=max_size, logger=self.logger)
 
     def call(self, body: Any, timeout: Union[int, float, None]) -> RpcReply:
         pass
@@ -40,13 +62,41 @@ class BaseRpcClient(RpcClient):
         pass
 
     def __enter__(self):
-        pass
+        return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         pass
 
     def close(self):
-        pass
+        self.pool.close()
+
+    def read(self,sock:DuckSocket, mark: int) -> Future:
+        return self.dispatch_worker_executor.submit(self.do_read, sock, mark)
+
+    def do_read(self,sock:DuckSocket, mark: int):
+        rr: RecvResult = sock.recv()
+        LOGGER.debug(f'{self.name} do_read {rr}')
+        if rr.status == RecvStatus.SOCKET_CLOSED:
+            self.pool.remove(sock)
+        elif rr.status == RecvStatus.COMPLETE:
+            iid = rr.ctx.iid
+            q = self.reply_dict.get(iid)
+            if q is not None:
+                q.put(self.coder.decode(rr.data))
+            else:
+                self.logger.warning(f'reply {iid},but queue is None')
+
+    def create(self) -> DuckSocket:
+        sock = self.factory.create()
+        ret =  DuckSocket(sock,logger=self.logger)
+        data: SelectorKeyData = SelectorKeyData(callback=self.read, sock=ret)
+        SEL.register(sock, selectors.EVENT_READ, data)
+        return ret
+
+    def destroy(self, value: DuckSocket) -> None:
+        sock = value.sock
+        SEL.unregister(sock)
+        self.factory.destroy(sock)
 
 class BaseRpcServer(RpcServer):
 
