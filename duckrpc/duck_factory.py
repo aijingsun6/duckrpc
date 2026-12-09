@@ -97,4 +97,5 @@ class ServerSocketUdsFactory(DuckFactory[SOCKET_TYPE]):
         return sock
 
     def destroy(self, value: SOCKET_TYPE) -> None:
-        pass
+        if os.path.exists(self.sock_path):
+            os.unlink(self.sock_path)

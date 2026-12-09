@@ -25,6 +25,8 @@ class SelectorKeyData(object):
     def __init__(self,callback:Callable[[DuckSocket, int], Future], sock: DuckSocket):
         self.callback = callback
         self.sock = sock
+    def __str__(self) -> str:
+        return f'SelectorKeyData[callback={self.callback},sock:{self.sock}]'
 
 class BaseRpcServer(RpcServer):
 
@@ -65,10 +67,10 @@ class BaseRpcServer(RpcServer):
         self.dispatch_worker_executor = ThreadPoolExecutor(max_workers=dispatch_worker_size,thread_name_prefix=f'{self.name}-dispatch')
 
     def stop(self, wait=True):
-        self.factory.destroy(self.svr_sock.sock)
         try:
             SEL.unregister(self.svr_sock.sock)
             self.svr_sock.close()
+            self.factory.destroy(self.svr_sock.sock)
         except Exception:
             pass
 
@@ -159,6 +161,7 @@ class SelectorMain(object):
             acc: list[Future] = []
             for key, mask in events:
                 data: SelectorKeyData = key.data
+                LOGGER.debug(f'mask:{mask}, sock:{data.sock}')
                 fu = data.callback(data.sock, mask)
                 acc.append(fu)
             for fu in acc:
