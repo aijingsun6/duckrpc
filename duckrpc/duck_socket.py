@@ -40,9 +40,17 @@ def check_rpc_type(value: str) -> bool:
     return value in [RPC_TYPE_CALL,RPC_TYPE_CALL_REPLY, RPC_TYPE_CAST]
 
 class DuckSocketCtx(object):
-    rpc_type: str
-    iid: str
+    rpc_type: Optional[str]
+    iid: Optional[str]
     size: int
+    success: bool
+    error_msg: str
+    def __init__(self):
+        self.rpc_type = None
+        self.iid = None
+        self.size = 0
+        self.success = False
+        self.error_msg = ''
 
     def __str__(self) -> str:
         return f'DuckSocketCtx[iid={self.iid}, rpc_type={self.rpc_type}, size={self.size}]'
@@ -51,7 +59,9 @@ class DuckSocketCtx(object):
         return json.dumps({
             'rpc_type': self.rpc_type,
             'iid': self.iid,
-            'size': self.size
+            'size': self.size,
+            'success': self.success,
+            'error_msg': self.error_msg
         }).encode('utf-8')
 
     def from_bytes(self, data: bytes, offset:int=None, limit:int=None):
@@ -63,6 +73,8 @@ class DuckSocketCtx(object):
         self.rpc_type = data.get('rpc_type')
         self.iid = data.get('iid')
         self.size = data.get('size')
+        self.success = data.get('success')
+        self.error_msg = data.get('error_msg')
 
 class RecvStatus(Enum):
     CONTINUE = 'CONTINUE'

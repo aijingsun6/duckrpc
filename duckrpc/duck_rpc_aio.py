@@ -3,6 +3,7 @@ import atexit
 import logging
 import os
 import queue
+import uuid
 from threading import Thread, Event
 from concurrent.futures import ThreadPoolExecutor, Future
 from typing import Callable, Optional, Any, Union
@@ -37,7 +38,7 @@ class BaseRpcClient(RpcClient, DuckFactory[DuckSocket]):
     factory: DuckFactory[SOCKET_TYPE]
     coder: DuckCoder
     dispatch_worker_executor: ThreadPoolExecutor
-    reply_dict: dict[str, queue.Queue[Any]]
+    reply_dict: dict[str, queue.Queue[RpcReply]]
     pool: DuckPool[DuckSocket]
 
     def __init__(self,name:str,factory:DuckFactory[SOCKET_TYPE],coder: DuckCoder,
@@ -55,11 +56,40 @@ class BaseRpcClient(RpcClient, DuckFactory[DuckSocket]):
         self.reply_dict = dict()
         self.pool = DuckPoolImpl(self.name, self, core_size=core_size, max_size=max_size, logger=self.logger)
 
+
     def call(self, body: Any, timeout: Union[int, float, None]) -> RpcReply:
-        pass
+        client: DuckSocket = self.pool.check_out(timeout=timeout)
+        if client is None:
+            raise queue.Empty
+        ctx = DuckSocketCtx()
+        ctx.rpc_type = RPC_TYPE_CALL
+        ctx.iid = str(uuid.uuid4())
+        data = self.coder.encode(body)
+        q = queue.Queue()
+        try:
+            self.reply_dict[ctx.iid] = q
+            client.send(data, ctx)
+        except Exception:
+            raise
+        finally:
+            self.pool.check_in(client)
+        return q.get(timeout=timeout)
 
     def cast(self, body: Any, timeout: Union[int, float, None]) -> bool:
-        pass
+        client: DuckSocket = self.pool.check_out(timeout=timeout)
+        if client is None:
+            raise queue.Empty
+        ctx = DuckSocketCtx()
+        ctx.rpc_type = RPC_TYPE_CALL
+        ctx.iid = str(uuid.uuid4())
+        data = self.coder.encode(body)
+        try:
+            client.send(data, ctx)
+        except Exception:
+            raise
+        finally:
+            self.pool.check_in(client)
+        return True
 
     def __enter__(self):
         return self
@@ -76,13 +106,19 @@ class BaseRpcClient(RpcClient, DuckFactory[DuckSocket]):
     def do_read(self,sock:DuckSocket, mark: int):
         rr: RecvResult = sock.recv()
         LOGGER.debug(f'{self.name} do_read {rr}')
+        reply = RpcReply()
         if rr.status == RecvStatus.SOCKET_CLOSED:
             self.pool.remove(sock)
         elif rr.status == RecvStatus.COMPLETE:
-            iid = rr.ctx.iid
+            ctx: DuckSocketCtx = rr.ctx
+            iid= rr.ctx.iid
             q = self.reply_dict.get(iid)
             if q is not None:
-                q.put(self.coder.decode(rr.data))
+                reply.success = ctx.success
+                reply.error_msg = ctx.error_msg
+                if reply.success:
+                    reply.body = self.coder.decode(rr.data)
+                q.put(reply)
             else:
                 self.logger.warning(f'reply {iid},but queue is None')
 
@@ -188,12 +224,21 @@ class BaseRpcServer(RpcServer):
         if ctx.rpc_type == RPC_TYPE_CAST:
             self.handler.handler(sock,ctx,  self.coder.decode(data))
         elif ctx.rpc_type == RPC_TYPE_CALL:
-            reply = self.handler.handler(sock, ctx, self.coder.decode(data))
-            if reply is not None:
+            try:
+                reply = self.handler.handler(sock, ctx, self.coder.decode(data))
+                if reply is not None:
+                    reply_ctx = DuckSocketCtx()
+                    reply_ctx.iid = ctx.iid
+                    reply_ctx.rpc_type = RPC_TYPE_CALL_REPLY
+                    reply_ctx.success = True
+                    sock.send(self.coder.encode(reply), reply_ctx)
+            except Exception as error:
                 reply_ctx = DuckSocketCtx()
                 reply_ctx.iid = ctx.iid
                 reply_ctx.rpc_type = RPC_TYPE_CALL_REPLY
-                sock.send(self.coder.encode(reply), reply_ctx)
+                reply_ctx.success = False
+                reply_ctx.error_msg = str(error)
+                sock.send(b'', reply_ctx)
 
     def start(self, block=True):
         self.logger.info(f'{self.name} start, block = {block}')
