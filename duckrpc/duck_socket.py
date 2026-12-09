@@ -80,6 +80,17 @@ class RecvResult(object):
     def __str__(self) -> str:
         return f'RecvResult[status={self.status},ctx={self.ctx}]'
 
+def socket_str(sock: SOCKET_TYPE,tag:str='socket') -> str:
+    try:
+        local = sock.getsockname()
+    except Exception:
+        local = ''
+    try:
+        peer = sock.getpeername()
+    except Exception:
+        peer = ''
+    return f'{tag}[id={id(sock)},local={local},peer={peer}]'
+
 class DuckSocket(object):
     sock: SOCKET_TYPE
     write_lock: RLock
@@ -102,15 +113,7 @@ class DuckSocket(object):
         self.body_size = 0
 
     def __str__(self)->str:
-        try:
-            local = self.sock.getsockname()
-        except Exception:
-            local = ''
-        try:
-            peer = self.sock.getpeername()
-        except Exception:
-            peer = ''
-        return f'DuckSocket[id={id(self.sock)},local={local},peer={peer}]'
+        return socket_str(self.sock,tag='DuckSocket')
 
     def send(self, data: bytes, ctx: DuckSocketCtx=None) -> None:
         data_size = len(data)

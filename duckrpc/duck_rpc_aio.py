@@ -4,10 +4,10 @@ import logging
 import os
 from threading import Thread, Event
 from concurrent.futures import ThreadPoolExecutor, Future
-from typing import Callable, Optional
+from typing import Callable, Optional, Any, Union
 from .duck_coder import DuckCoder
 from .duck_factory import DuckFactory, ServerSocketFactory, ServerSocketUdsFactory
-from .duck_rpc import RpcServer
+from .duck_rpc import RpcServer, RpcClient, RpcReply
 from .duck_socket import DuckSocket, DuckSocketCtx, RecvResult, RecvStatus
 from .duck_socket import  RPC_TYPE_CALL, RPC_TYPE_CAST, RPC_TYPE_CALL_REPLY, SOCKET_TYPE
 from .duck_handler import DuckHandler
@@ -27,6 +27,26 @@ class SelectorKeyData(object):
         self.sock = sock
     def __str__(self) -> str:
         return f'SelectorKeyData[callback={self.callback},sock:{self.sock}]'
+
+class BaseRpcClient(RpcClient):
+
+    def __init__(self):
+        pass
+
+    def call(self, body: Any, timeout: Union[int, float, None]) -> RpcReply:
+        pass
+
+    def cast(self, body: Any, timeout: Union[int, float, None]) -> bool:
+        pass
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        pass
+
+    def close(self):
+        pass
 
 class BaseRpcServer(RpcServer):
 
@@ -69,7 +89,7 @@ class BaseRpcServer(RpcServer):
     def stop(self, wait=True):
         try:
             SEL.unregister(self.svr_sock.sock)
-            self.svr_sock.close()
+            # let factory destroy
             self.factory.destroy(self.svr_sock.sock)
         except Exception:
             pass
@@ -116,9 +136,9 @@ class BaseRpcServer(RpcServer):
 
     def do_handle_data(self,  sock: DuckSocket, ctx: DuckSocketCtx, data: bytes):
         if ctx.rpc_type == RPC_TYPE_CAST:
-            self.handler.handler(sock, self.coder.decode(data))
+            self.handler.handler(sock,ctx,  self.coder.decode(data))
         elif ctx.rpc_type == RPC_TYPE_CALL:
-            reply = self.handler.handler(sock, self.coder.decode(data))
+            reply = self.handler.handler(sock, ctx, self.coder.decode(data))
             if reply is not None:
                 reply_ctx = DuckSocketCtx()
                 reply_ctx.iid = ctx.iid

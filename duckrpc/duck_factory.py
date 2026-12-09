@@ -1,13 +1,17 @@
 import os
 from abc import ABC, abstractmethod
 from typing import Generic, TypeVar
-from .duck_socket import SOCKET_TYPE
+from .duck_socket import SOCKET_TYPE, socket_str
 import ipaddress
 import socket
+import logging
+
 
 T = TypeVar("T")
 IPV4 = 'ipv4'
 IPV6 = 'ipv6'
+LOGGER = logging.getLogger(__name__)
+
 class DuckFactory(ABC,Generic[T]):
     @abstractmethod
     def create(self) -> T:
@@ -21,9 +25,9 @@ def ip_type(ip_str:str) -> str:
     try:
         ip = ipaddress.ip_address(ip_str)
         if isinstance(ip, ipaddress.IPv6Address):
-            return "ipv6"
+            return IPV6
         elif isinstance(ip, ipaddress.IPv4Address):
-            return "ipv4"
+            return IPV4
     except ValueError:
         raise
 
@@ -36,6 +40,7 @@ class ClientSocketFactory(DuckFactory[SOCKET_TYPE]):
         self.port = port
 
     def create(self) -> SOCKET_TYPE:
+        LOGGER.info(f'ClientSocketFactory create {self.host}:{self.port}')
         if ip_type(self.host) == IPV4:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.connect((self.host,self.port))
@@ -46,7 +51,8 @@ class ClientSocketFactory(DuckFactory[SOCKET_TYPE]):
             return sock
 
     def destroy(self, value: SOCKET_TYPE) -> None:
-        pass
+        LOGGER.info(f'ClientSocketFactory destroy socket {socket_str(value)}')
+        value.close()
 
 class ClientSocketUdsFactory(DuckFactory[SOCKET_TYPE]):
     sock_path: str
@@ -55,12 +61,15 @@ class ClientSocketUdsFactory(DuckFactory[SOCKET_TYPE]):
         self.sock_path = sock_path
 
     def create(self) -> SOCKET_TYPE:
+        LOGGER.info(f'ClientSocketUdsFactory create {self.sock_path}')
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.connect(self.sock_path)
         return sock
 
     def destroy(self, value: SOCKET_TYPE) -> None:
-        pass
+        LOGGER.info(f'ClientSocketUdsFactory destroy {socket_str(value)}')
+        value.close()
+
 
 class ServerSocketFactory(DuckFactory[SOCKET_TYPE]):
     host: str
@@ -71,6 +80,7 @@ class ServerSocketFactory(DuckFactory[SOCKET_TYPE]):
         self.port = port
 
     def create(self) -> SOCKET_TYPE:
+        LOGGER.info(f'ServerSocketFactory create {self.host}:{self.port}')
         if ip_type(self.host) == IPV4:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.bind((self.host, self.port))
@@ -81,7 +91,9 @@ class ServerSocketFactory(DuckFactory[SOCKET_TYPE]):
             return sock
 
     def destroy(self, value: SOCKET_TYPE) -> None:
-        pass
+        LOGGER.info(f'ServerSocketFactory destroy {socket_str(value)}')
+        value.close()
+
 
 class ServerSocketUdsFactory(DuckFactory[SOCKET_TYPE]):
     sock_path: str
@@ -90,6 +102,7 @@ class ServerSocketUdsFactory(DuckFactory[SOCKET_TYPE]):
         self.sock_path = sock_path
 
     def create(self) -> SOCKET_TYPE:
+        LOGGER.info(f'ServerSocketUdsFactory create {self.sock_path}')
         if os.path.exists(self.sock_path):
             os.unlink(self.sock_path)
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -97,5 +110,8 @@ class ServerSocketUdsFactory(DuckFactory[SOCKET_TYPE]):
         return sock
 
     def destroy(self, value: SOCKET_TYPE) -> None:
+        LOGGER.info(f'ServerSocketUdsFactory destroy {socket_str(value)}')
+        value.close()
         if os.path.exists(self.sock_path):
             os.unlink(self.sock_path)
+
