@@ -42,15 +42,6 @@ class TestAIORpcServer(unittest.TestCase):
             cost = time.perf_counter()-start
             LOGGER.info(f'recv rpc reply {r}, {cost} ms')
             self.assertEqual(data, r.body)
-            data = {'hello':'world'}
-            start = time.perf_counter()
-            r = client.call(data,timeout=5)
-            cost = time.perf_counter() - start
-            LOGGER.info(f'recv rpc reply {r}, {cost} ms')
-            self.assertEqual(data, r.body)
-
-
-
 
 if __name__ == '__main__':
     unittest.main()

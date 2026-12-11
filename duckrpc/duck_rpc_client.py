@@ -43,9 +43,7 @@ class BaseOnceRpcClient(RpcClient):
         return self.send(RPC_TYPE_CAST, body, timeout)
 
     def send(self, rpc_type:str, body: Any, timeout: Union[int, float, None]) -> bool:
-        ctx = DuckSocketCtx()
-        ctx.rpc_type = rpc_type
-        ctx.iid = str(uuid.uuid4())
+        ctx = DuckSocketCtx(rpc_type=rpc_type,iid=str(uuid.uuid4()))
         data = self.coder.encode(body)
         self.conn.sock.settimeout(timeout)
         self.conn.send(data, ctx)

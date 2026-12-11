@@ -4,7 +4,7 @@ import logging
 import os
 import queue
 import uuid
-from threading import Thread, Event
+from threading import Thread, Event, RLock
 from concurrent.futures import ThreadPoolExecutor, Future
 from typing import Callable, Optional, Any, Union
 
@@ -61,9 +61,7 @@ class BaseRpcClient(RpcClient, DuckFactory[DuckSocket]):
         client: DuckSocket = self.pool.check_out(timeout=timeout)
         if client is None:
             raise queue.Empty
-        ctx = DuckSocketCtx()
-        ctx.rpc_type = RPC_TYPE_CALL
-        ctx.iid = str(uuid.uuid4())
+        ctx = DuckSocketCtx(rpc_type=RPC_TYPE_CALL, iid=str(uuid.uuid4()))
         data = self.coder.encode(body)
         q = queue.Queue()
         try:
@@ -79,9 +77,7 @@ class BaseRpcClient(RpcClient, DuckFactory[DuckSocket]):
         client: DuckSocket = self.pool.check_out(timeout=timeout)
         if client is None:
             raise queue.Empty
-        ctx = DuckSocketCtx()
-        ctx.rpc_type = RPC_TYPE_CALL
-        ctx.iid = str(uuid.uuid4())
+        ctx = DuckSocketCtx(rpc_type=RPC_TYPE_CALL,iid = str(uuid.uuid4()))
         data = self.coder.encode(body)
         try:
             client.send(data, ctx)
@@ -149,6 +145,7 @@ class BaseRpcServer(RpcServer):
     main_executor: Optional[ThreadPoolExecutor]
     recv_worker_executor: ThreadPoolExecutor
     dispatch_worker_executor: ThreadPoolExecutor
+    lock: RLock
 
 
     def __init__(self,name:str, factory: DuckFactory[SOCKET_TYPE], coder: DuckCoder, handler: DuckHandler,
@@ -171,6 +168,7 @@ class BaseRpcServer(RpcServer):
         self.main_executor = None
         self.recv_worker_executor = ThreadPoolExecutor(max_workers=recv_worker_size,thread_name_prefix=f'{self.name}-recv')
         self.dispatch_worker_executor = ThreadPoolExecutor(max_workers=dispatch_worker_size,thread_name_prefix=f'{self.name}-dispatch')
+        self.lock = RLock()
 
     def stop(self, wait=True):
         try:
@@ -179,10 +177,11 @@ class BaseRpcServer(RpcServer):
             self.factory.destroy(self.svr_sock.sock)
         except Exception:
             pass
-
-        for sock in self.active_sock:
-            SEL.unregister(sock.sock)
-            sock.close()
+        for sock in list(self.active_sock):
+            with self.lock:
+                if sock in self.active_sock:
+                    SEL.unregister(sock.sock)
+                    sock.close()
 
         self.loop_flag = False
         self.loop_event.set()
@@ -202,6 +201,7 @@ class BaseRpcServer(RpcServer):
         data: SelectorKeyData = SelectorKeyData(callback=self.read, sock=ds)
         SEL.register(conn, selectors.EVENT_READ, data)
         self.active_sock.add(ds)
+        self.dispatch_worker_executor.submit(self.do_handle_socket_accept, sock)
 
     def read(self,sock:DuckSocket, mark: int) -> Future:
         return self.recv_worker_executor.submit(self.do_read, sock, mark)
@@ -211,33 +211,31 @@ class BaseRpcServer(RpcServer):
         LOGGER.debug(f'{self.name} do_read {rr}')
         if rr.status == RecvStatus.SOCKET_CLOSED:
             self.dispatch_worker_executor.submit(self.do_handle_close, sock)
-            SEL.unregister(sock.sock)
-            sock.close()
-            self.active_sock.remove(sock)
+            with self.lock:
+                if sock in self.active_sock:
+                    SEL.unregister(sock.sock)
+                    sock.close()
+                    self.active_sock.remove(sock)
         elif rr.status == RecvStatus.COMPLETE:
             self.dispatch_worker_executor.submit(self.do_handle_data, sock, rr.ctx, rr.data)
 
+    def do_handle_socket_accept(self,sock: DuckSocket):
+        self.handler.handle_socket_accept(sock)
+
     def do_handle_close(self, sock: DuckSocket):
-        self.handler.handler_socket_close(sock)
+        self.handler.handle_socket_close(sock)
 
     def do_handle_data(self,  sock: DuckSocket, ctx: DuckSocketCtx, data: bytes):
         if ctx.rpc_type == RPC_TYPE_CAST:
-            self.handler.handler(sock,ctx,  self.coder.decode(data))
+            self.handler.handle_msg(sock, ctx,  self.coder.decode(data))
         elif ctx.rpc_type == RPC_TYPE_CALL:
             try:
-                reply = self.handler.handler(sock, ctx, self.coder.decode(data))
+                reply = self.handler.handle_msg(sock, ctx, self.coder.decode(data))
                 if reply is not None:
-                    reply_ctx = DuckSocketCtx()
-                    reply_ctx.iid = ctx.iid
-                    reply_ctx.rpc_type = RPC_TYPE_CALL_REPLY
-                    reply_ctx.success = True
+                    reply_ctx = DuckSocketCtx(rpc_type=RPC_TYPE_CALL_REPLY,iid=ctx.iid,success=True)
                     sock.send(self.coder.encode(reply), reply_ctx)
             except Exception as error:
-                reply_ctx = DuckSocketCtx()
-                reply_ctx.iid = ctx.iid
-                reply_ctx.rpc_type = RPC_TYPE_CALL_REPLY
-                reply_ctx.success = False
-                reply_ctx.error_msg = str(error)
+                reply_ctx = DuckSocketCtx(rpc_type=RPC_TYPE_CALL_REPLY,iid=ctx.iid,success=False,error_msg=str(error))
                 sock.send(b'', reply_ctx)
 
     def start(self, block=True):

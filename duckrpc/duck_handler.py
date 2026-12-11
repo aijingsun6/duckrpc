@@ -6,9 +6,14 @@ from .duck_socket import DuckSocket, DuckSocketCtx
 class DuckHandler(ABC):
 
     @abstractmethod
-    def handler(self, sock: DuckSocket, ctx: DuckSocketCtx, data: Any) -> Optional[Any]:
+    def handle_socket_accept(self,sock: DuckSocket) -> None:
+        pass
+
+    @abstractmethod
+    def handle_msg(self, sock: DuckSocket, ctx: DuckSocketCtx, data: Any) -> Optional[Any]:
         raise NotImplementedError()
 
     @abstractmethod
-    def handler_socket_close(self, sock: DuckSocket) -> None:
+    def handle_socket_close(self, sock: DuckSocket) -> None:
         pass
+

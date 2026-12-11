@@ -45,12 +45,12 @@ class DuckSocketCtx(object):
     size: int
     success: bool
     error_msg: str
-    def __init__(self):
-        self.rpc_type = None
-        self.iid = None
-        self.size = 0
-        self.success = False
-        self.error_msg = ''
+    def __init__(self, rpc_type:str=None,iid:str=None,size:int=0,success:bool=False,error_msg:str=''):
+        self.rpc_type = rpc_type
+        self.iid = iid
+        self.size = size
+        self.success = success
+        self.error_msg = error_msg
 
     def __str__(self) -> str:
         return f'DuckSocketCtx[iid={self.iid}, rpc_type={self.rpc_type}, size={self.size}]'
