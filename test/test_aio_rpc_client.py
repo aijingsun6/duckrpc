@@ -9,7 +9,7 @@ from duckrpc.duck_coder import JsonCoder
 import echo_handler
 
 logging.basicConfig(stream=sys.stdout,
-                    level=logging.DEBUG,
+                    level=logging.INFO,
                     format="%(name)s [%(levelname)s] %(asctime)s %(threadName)s (%(filename)s %(lineno)d) - %(message)s")
 LOGGER = logging.getLogger(__name__)
 
