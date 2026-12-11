@@ -12,7 +12,7 @@ class EchoHandler(DuckHandler):
         LOGGER.info(f'handle_socket_accept, {sock}')
 
     def handle_msg(self, sock: DuckSocket, ctx:DuckSocketCtx,  data: Any) -> Optional[Any]:
-        LOGGER.info(f'handle {data} from {sock}, ctx={ctx}')
+        # LOGGER.info(f'handle {data} from {sock}, ctx={ctx}')
         return data
 
     def handle_socket_close(self, sock: DuckSocket) -> None:

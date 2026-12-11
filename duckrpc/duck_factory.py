@@ -1,6 +1,5 @@
 import os
 from abc import ABC, abstractmethod
-from idlelib.debugobj_r import remote_object_tree_item
 from typing import Generic, TypeVar
 from .duck_socket import SOCKET_TYPE, socket_str
 import ipaddress
@@ -90,6 +89,8 @@ class ServerSocketFactory(DuckFactory[SOCKET_TYPE]):
         elif ip_type(self.host) == IPV6:
             sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
             sock.bind((self.host, self.port))
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
         LOGGER.info(f'ServerSocketFactory create {socket_str(sock)}')
         return sock
 
