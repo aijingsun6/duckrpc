@@ -4,12 +4,13 @@ import logging
 import os
 import queue
 import uuid
+import traceback
 from threading import Thread, Event, RLock
 from concurrent.futures import ThreadPoolExecutor, Future
 from typing import Callable, Optional, Any, Union
 
 from .duck_coder import DuckCoder
-from .duck_factory import DuckFactory, ServerSocketFactory, ServerSocketUdsFactory
+from .duck_factory import DuckFactory, ClientSocketFactory, ClientSocketUdsFactory,ServerSocketFactory, ServerSocketUdsFactory
 from .duck_rpc import RpcServer, RpcClient, RpcReply
 from .duck_socket import DuckSocket, DuckSocketCtx, RecvResult, RecvStatus
 from .duck_socket import  RPC_TYPE_CALL, RPC_TYPE_CAST, RPC_TYPE_CALL_REPLY, SOCKET_TYPE
@@ -91,7 +92,7 @@ class BaseRpcClient(RpcClient, DuckFactory[DuckSocket]):
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        pass
+        self.pool.close()
 
     def close(self):
         self.pool.close()
@@ -210,12 +211,12 @@ class BaseRpcServer(RpcServer):
         rr: RecvResult = sock.recv()
         LOGGER.debug(f'{self.name} do_read {rr}')
         if rr.status == RecvStatus.SOCKET_CLOSED:
-            self.dispatch_worker_executor.submit(self.do_handle_close, sock)
             with self.lock:
                 if sock in self.active_sock:
                     SEL.unregister(sock.sock)
                     sock.close()
                     self.active_sock.remove(sock)
+            self.dispatch_worker_executor.submit(self.do_handle_close, sock)
         elif rr.status == RecvStatus.COMPLETE:
             self.dispatch_worker_executor.submit(self.do_handle_data, sock, rr.ctx, rr.data)
 
@@ -271,17 +272,17 @@ class SelectorMain(object):
         LOGGER.info(f'run...')
         while self.loop:
             events = SEL.select()
-            acc: list[Future] = []
+            fu_dict: dict[DuckSocket,Future] = dict()
             for key, mask in events:
                 data: SelectorKeyData = key.data
                 LOGGER.debug(f'mask:{mask}, sock:{data.sock}')
                 fu = data.callback(data.sock, mask)
-                acc.append(fu)
-            for fu in acc:
+                fu_dict[data.sock] = fu
+            for ds, fu in fu_dict.items():
                 try:
                     fu.result(timeout=self.timeout)
                 except Exception as error:
-                    LOGGER.info(f'callback fail with {error}')
+                    LOGGER.info(f'{ds} callback fail with {error}')
 
 
     def start(self):
@@ -291,6 +292,20 @@ class SelectorMain(object):
     def stop(self):
         LOGGER.info(f'stop...')
         self.loop = False
+
+class AIORpcClient(BaseRpcClient):
+    def __init__(self,name:str,host: str, port:int, coder: DuckCoder,
+                 core_size=8,
+                 max_size=16,
+                 logger=None):
+        super().__init__(name,ClientSocketFactory(host,port), coder, core_size=core_size, max_size=max_size, logger=logger)
+
+class AIOUdsRpcClient(BaseRpcClient):
+    def __init__(self,name:str,sock_path:str, coder: DuckCoder,
+                 core_size=8,
+                 max_size=16,
+                 logger=None):
+        super().__init__(name,ClientSocketUdsFactory(sock_path), coder, core_size=core_size, max_size=max_size, logger=logger)
 
 class AIORpcServer(BaseRpcServer):
     def __init__(self,name:str, host: str, port:int, coder: DuckCoder, handler: DuckHandler,

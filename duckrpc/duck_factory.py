@@ -1,5 +1,6 @@
 import os
 from abc import ABC, abstractmethod
+from idlelib.debugobj_r import remote_object_tree_item
 from typing import Generic, TypeVar
 from .duck_socket import SOCKET_TYPE, socket_str
 import ipaddress
@@ -40,15 +41,16 @@ class ClientSocketFactory(DuckFactory[SOCKET_TYPE]):
         self.port = port
 
     def create(self) -> SOCKET_TYPE:
-        LOGGER.info(f'ClientSocketFactory create {self.host}:{self.port}')
+
+        sock = None
         if ip_type(self.host) == IPV4:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.connect((self.host,self.port))
-            return sock
         elif ip_type(self.host) == IPV6:
             sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
             sock.connect((self.host, self.port))
-            return sock
+        LOGGER.info(f'ClientSocketFactory create, {socket_str(sock)}')
+        return sock
 
     def destroy(self, value: SOCKET_TYPE) -> None:
         LOGGER.info(f'ClientSocketFactory destroy socket {socket_str(value)}')
@@ -61,13 +63,14 @@ class ClientSocketUdsFactory(DuckFactory[SOCKET_TYPE]):
         self.sock_path = sock_path
 
     def create(self) -> SOCKET_TYPE:
-        LOGGER.info(f'ClientSocketUdsFactory create {self.sock_path}')
+
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.connect(self.sock_path)
+        LOGGER.info(f'ClientSocketUdsFactory create {self.sock_path}, {socket_str(sock)}')
         return sock
 
     def destroy(self, value: SOCKET_TYPE) -> None:
-        LOGGER.info(f'ClientSocketUdsFactory destroy {socket_str(value)}')
+        LOGGER.info(f'ClientSocketUdsFactory destroy {self.sock_path}, {socket_str(value)}')
         value.close()
 
 
@@ -80,15 +83,15 @@ class ServerSocketFactory(DuckFactory[SOCKET_TYPE]):
         self.port = port
 
     def create(self) -> SOCKET_TYPE:
-        LOGGER.info(f'ServerSocketFactory create {self.host}:{self.port}')
+        sock = None
         if ip_type(self.host) == IPV4:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.bind((self.host, self.port))
-            return sock
         elif ip_type(self.host) == IPV6:
             sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
             sock.bind((self.host, self.port))
-            return sock
+        LOGGER.info(f'ServerSocketFactory create {socket_str(sock)}')
+        return sock
 
     def destroy(self, value: SOCKET_TYPE) -> None:
         LOGGER.info(f'ServerSocketFactory destroy {socket_str(value)}')
@@ -102,11 +105,11 @@ class ServerSocketUdsFactory(DuckFactory[SOCKET_TYPE]):
         self.sock_path = sock_path
 
     def create(self) -> SOCKET_TYPE:
-        LOGGER.info(f'ServerSocketUdsFactory create {self.sock_path}')
         if os.path.exists(self.sock_path):
             os.unlink(self.sock_path)
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.bind(self.sock_path)
+        LOGGER.info(f'ServerSocketUdsFactory create {self.sock_path}, {socket_str(sock)}')
         return sock
 
     def destroy(self, value: SOCKET_TYPE) -> None:
