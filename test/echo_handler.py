@@ -12,7 +12,7 @@ class EchoHandler(Handler):
         LOGGER.info(f'handle_socket_accept, {sock}')
 
     def handle_msg(self, sock: Socket, session:Session, data: Any) -> Optional[Any]:
-        LOGGER.info(f'handle {data} from {sock}, session={session}')
+        # LOGGER.info(f'handle {data} from {sock}, session={session}')
         return data
 
     def handle_socket_close(self, sock: Socket) -> None:

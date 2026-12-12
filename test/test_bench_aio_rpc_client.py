@@ -40,7 +40,7 @@ class TestAIORpcServer(unittest.TestCase):
             data = {'action': 'ping'}
             client.call(data, timeout=5)
     def test_bench(self):
-        with AIORpcClient('client',HOST,PORT, JsonCoder(),core_size=8,max_size=8) as client:
+        with AIORpcClient('client',HOST,PORT, JsonCoder(),core_size=16,max_size=16) as client:
             thread_num = 32
             rpc_call_per_thread = 100
             executor = ThreadPoolExecutor(max_workers=thread_num,thread_name_prefix='bench')
