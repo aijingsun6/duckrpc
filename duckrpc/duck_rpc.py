@@ -4,13 +4,13 @@ from typing import Any, Optional, Union
 class RpcReply(object):
     success: bool
     body: Optional[Any]
-    error_msg: Optional[str]
+    msg: Optional[str]
     def __init__(self):
         self.success = False
         self.body = None
-        self.error_msg = None
+        self.msg = ''
     def __str__(self) -> str:
-        return f'RpcReply[success={self.success},error_msg={self.error_msg},body={self.body}]'
+        return f'RpcReply[success={self.success},msg={self.msg},body={self.body}]'
 
 class RpcClient(ABC):
 

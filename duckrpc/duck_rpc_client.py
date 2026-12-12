@@ -3,18 +3,18 @@ import uuid
 from typing import Optional, Any, Union
 from .duck_rpc import RpcClient, RpcReply
 from .duck_factory import DuckFactory,ClientSocketFactory,ClientSocketUdsFactory
-from .duck_coder import DuckCoder
-from .duck_socket import DuckSocket, SOCKET_TYPE, RPC_TYPE_CALL, RPC_TYPE_CAST, RecvStatus, DuckSocketCtx
+from .duck_coder import Coder
+from .duck_socket import Socket, RPC_TYPE_CALL, RPC_TYPE_CAST, RecvStatus, Session
 
 class BaseOnceRpcClient(RpcClient):
     logger: logging.Logger
     name: str
-    factory: DuckFactory[SOCKET_TYPE]
-    coder: DuckCoder
-    conn: Optional[DuckSocket]
+    factory: DuckFactory[Socket]
+    coder: Coder
+    conn: Optional[Socket]
     close_flag: bool
 
-    def __init__(self,name:str, factory: DuckFactory[SOCKET_TYPE], coder: DuckCoder,logger=None):
+    def __init__(self, name:str, factory: DuckFactory[Socket], coder: Coder, logger=None):
         if logger is None:
             self.logger = logging.getLogger(__name__)
         else:
@@ -43,15 +43,14 @@ class BaseOnceRpcClient(RpcClient):
         return self.send(RPC_TYPE_CAST, body, timeout)
 
     def send(self, rpc_type:str, body: Any, timeout: Union[int, float, None]) -> bool:
-        ctx = DuckSocketCtx(rpc_type=rpc_type,iid=str(uuid.uuid4()))
+        ctx = Session(rpc_type=rpc_type, iid=str(uuid.uuid4()))
         data = self.coder.encode(body)
         self.conn.sock.settimeout(timeout)
         self.conn.send(data, ctx)
         return True
 
     def __enter__(self):
-        sock = self.factory.create()
-        self.conn = DuckSocket(sock=sock, logger=self.logger)
+        self.conn = self.factory.create()
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
@@ -61,13 +60,13 @@ class BaseOnceRpcClient(RpcClient):
         if self.close_flag:
             return
         if self.conn:
-            self.conn.close()
+            self.factory.destroy(self.conn)
         self.close_flag = True
 
 class OnceRpcClient(BaseOnceRpcClient):
-    def __init__(self, name: str, host:str,port:int, coder: DuckCoder, logger=None):
+    def __init__(self, name: str, host:str, port:int, coder: Coder, logger=None):
         super().__init__(name,ClientSocketFactory(host,port),coder,logger)
 
 class OnceUdsRpcClient(BaseOnceRpcClient):
-    def __init__(self, name: str, sock_path:str, coder: DuckCoder, logger=None):
+    def __init__(self, name: str, sock_path:str, coder: Coder, logger=None):
         super().__init__(name,ClientSocketUdsFactory(sock_path),coder,logger)

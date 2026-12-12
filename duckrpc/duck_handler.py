@@ -1,19 +1,19 @@
 from abc import ABC ,abstractmethod
 from typing import Optional, Any
 
-from .duck_socket import DuckSocket, DuckSocketCtx
+from .duck_socket import Socket, Session
 
-class DuckHandler(ABC):
+class Handler(ABC):
 
     @abstractmethod
-    def handle_socket_accept(self,sock: DuckSocket) -> None:
+    def handle_socket_accept(self, sock: Socket) -> None:
         pass
 
     @abstractmethod
-    def handle_msg(self, sock: DuckSocket, ctx: DuckSocketCtx, data: Any) -> Optional[Any]:
+    def handle_msg(self, sock: Socket, session: Session, data: Any) -> Optional[Any]:
         raise NotImplementedError()
 
     @abstractmethod
-    def handle_socket_close(self, sock: DuckSocket) -> None:
+    def handle_socket_close(self, sock: Socket) -> None:
         pass
 

@@ -11,7 +11,7 @@ T = TypeVar("T")
 CORE_SIZE_DEFAULT = 8
 MAX_SIZE_DEFAULT = 16
 
-class DuckPool(ABC, Generic[T]):
+class Pool(ABC, Generic[T]):
 
     @abstractmethod
     def check_out(self, timeout: Union[None, int, float] = None) -> Optional[T]:
@@ -29,7 +29,7 @@ class DuckPool(ABC, Generic[T]):
     def close(self):
         raise NotImplementedError()
 
-class DuckPoolImpl(DuckPool[T]):
+class PoolImpl(Pool[T]):
     name: str
     factory: DuckFactory[T]
     core_size: int

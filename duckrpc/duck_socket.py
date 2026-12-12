@@ -1,19 +1,16 @@
 import socket
-import ssl
 import struct
 import logging
 import uuid
 import json
 from enum import Enum
-from typing import Optional, Union
+from typing import Optional
 from threading import RLock
 
 RPC_TYPE_CALL = 'RPC_CALL'
 RPC_TYPE_CALL_REPLY = 'RPC_CALL_REPLY'
 RPC_TYPE_CAST = 'RPC_CAST'
 PACK_SIZE = 4
-
-SOCKET_TYPE = Union[socket.socket, ssl.SSLSocket]
 
 def pack_header(value:int) -> bytes:
     if PACK_SIZE == 4:
@@ -39,21 +36,21 @@ def parse_data(data: bytes, offset=0) -> bytes:
 def check_rpc_type(value: str) -> bool:
     return value in [RPC_TYPE_CALL,RPC_TYPE_CALL_REPLY, RPC_TYPE_CAST]
 
-class DuckSocketCtx(object):
+class Session(object):
     rpc_type: Optional[str]
     iid: Optional[str]
     size: int
     success: bool
-    error_msg: str
-    def __init__(self, rpc_type:str=None,iid:str=None,size:int=0,success:bool=False,error_msg:str=''):
+    msg: str
+    def __init__(self, rpc_type:str=None,iid:str=None,size:int=0,success:bool=False,msg:str=''):
         self.rpc_type = rpc_type
         self.iid = iid
         self.size = size
         self.success = success
-        self.error_msg = error_msg
+        self.msg = msg
 
     def __str__(self) -> str:
-        return f'DuckSocketCtx[iid={self.iid}, rpc_type={self.rpc_type}, size={self.size}]'
+        return f'Session[iid={self.iid},rpc_type={self.rpc_type},size={self.size}]'
 
     def to_bytes(self) -> bytes:
         return json.dumps({
@@ -61,7 +58,7 @@ class DuckSocketCtx(object):
             'iid': self.iid,
             'size': self.size,
             'success': self.success,
-            'error_msg': self.error_msg
+            'msg': self.msg
         }).encode('utf-8')
 
     def from_bytes(self, data: bytes, offset:int=None, limit:int=None):
@@ -74,7 +71,7 @@ class DuckSocketCtx(object):
         self.iid = data.get('iid')
         self.size = data.get('size')
         self.success = data.get('success')
-        self.error_msg = data.get('error_msg')
+        self.msg = data.get('msg')
 
 class RecvStatus(Enum):
     CONTINUE = 'CONTINUE'
@@ -83,28 +80,17 @@ class RecvStatus(Enum):
 
 class RecvResult(object):
     status: RecvStatus
-    ctx: Optional[DuckSocketCtx]
+    session: Optional[Session]
     data: Optional[bytes]
     def __init__(self):
         self.status = RecvStatus.SOCKET_CLOSED
-        self.ctx = None
+        self.session = None
         self.data = None
     def __str__(self) -> str:
-        return f'RecvResult[status={self.status},ctx={self.ctx}]'
+        return f'RecvResult[status={self.status},session={self.session}]'
 
-def socket_str(sock: SOCKET_TYPE,tag:str='socket') -> str:
-    try:
-        local = sock.getsockname()
-    except Exception:
-        local = ''
-    try:
-        peer = sock.getpeername()
-    except Exception:
-        peer = ''
-    return f'{tag}[id={id(sock)},local={local},peer={peer}]'
-
-class DuckSocket(object):
-    sock: SOCKET_TYPE
+class Socket(object):
+    sock: socket.socket
     write_lock: RLock
     read_lock: RLock
 
@@ -113,7 +99,7 @@ class DuckSocket(object):
 
     logger: logging.Logger
 
-    def __init__(self, sock: SOCKET_TYPE, logger=None):
+    def __init__(self, sock: socket.socket, logger=None):
         if logger is None:
             self.logger = logging.getLogger(__name__)
         else:
@@ -125,9 +111,26 @@ class DuckSocket(object):
         self.body_size = 0
 
     def __str__(self)->str:
-        return socket_str(self.sock,tag='DuckSocket')
+        res: dict[str,str] = dict()
+        res['id'] = f'{id(self.sock)}'
+        res['timeout'] = f'{self.sock.gettimeout()}'
+        res['blocking'] = f'{self.sock.getblocking()}'
+        try:
+            local = self.sock.getsockname()
+            res['local'] = f'{local}'
+        except Exception:
+            pass
+        try:
+            peer = self.sock.getpeername()
+            res['peer'] = f'{peer}'
+        except Exception:
+            pass
+        acc = []
+        for k,v in res.items():
+            acc.append(f'{k}={v}')
+        return 'Socket[' + ','.join(acc)+']'
 
-    def send(self, data: bytes, ctx: DuckSocketCtx=None) -> None:
+    def send(self, data: bytes, ctx: Session=None) -> None:
         data_size = len(data)
         if ctx is None:
             raise RuntimeError(f'ctx is None')
@@ -181,12 +184,12 @@ class DuckSocket(object):
             self.acc_bytes += data
             if len(self.acc_bytes) == self.body_size:
                 ctx_data = parse_data(self.acc_bytes, 0)
-                ctx = DuckSocketCtx()
-                ctx.from_bytes(ctx_data)
-                self.logger.debug(f'{self} recv body, ctx={ctx}')
+                session = Session()
+                session.from_bytes(ctx_data)
+                self.logger.debug(f'{self} recv body, session={session}')
                 res = RecvResult()
                 res.status = RecvStatus.COMPLETE
-                res.ctx = ctx
+                res.session = session
                 res.data = parse_data(self.acc_bytes, PACK_SIZE+len(ctx_data))
                 self.body_size = 0
                 self.acc_bytes = b''
@@ -197,23 +200,11 @@ class DuckSocket(object):
 
     def close(self):
         self.logger.info(f'close {self}')
-        self.sock.settimeout(1)
         try:
-            self.sock.shutdown(socket.SHUT_WR)
+            self.sock.shutdown(socket.SHUT_RDWR)
         except Exception:
             pass
-
         try:
-            while True:
-                buf = self.sock.recv(1024)
-                if not buf:
-                    break
-        except Exception:
-            pass
-
-        try:
-            self.sock.shutdown(socket.SHUT_RD)
-        except Exception:
-            pass
-        finally:
             self.sock.close()
+        except Exception:
+            pass
